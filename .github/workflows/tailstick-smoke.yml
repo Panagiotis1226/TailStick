@@ -5,11 +5,18 @@ name: TailStick smoke test
 # exactly as the ones that ship (same left-out features, same code shrinking, same optimisation
 # profile), only for the emulator's x86_64 CPU instead of ARM.
 #
-# The test itself is upstream's (integration/androidvmtest), pointed at TailStick.
+# The test itself is upstream's (integration/androidvmtest), pointed at TailStick, with checks of
+# the always-on monitor added.
+#
+# It only runs when the app, the engine or the test itself changed (scripts/tailstick-changes.sh
+# decides), or when started by hand.
 
+# A newer push to a pull request replaces the run for the older one. Pushes to main are never
+# cancelled or merged into one: each run only checks what its own push changed, so skipping one
+# would leave that push unchecked.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 on:
   workflow_dispatch:
@@ -22,7 +29,35 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      headers: ${{ steps.changes.outputs.headers }}
+      go: ${{ steps.changes.outputs.go }}
+      build: ${{ steps.changes.outputs.build }}
+      kotlin: ${{ steps.changes.outputs.kotlin }}
+      smoke: ${{ steps.changes.outputs.smoke }}
+    steps:
+      # Full history, so the commits can be compared, but without file contents, which the
+      # comparison does not need.
+      - name: Check out code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Work out which checks this change needs
+        id: changes
+        uses: ./.github/actions/changes
+        with:
+          base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          head: ${{ github.sha }}
+
   smoke-test:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.smoke == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
 

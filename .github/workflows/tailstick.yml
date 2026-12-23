@@ -1,7 +1,8 @@
 name: TailStick
 
-# Checks and builds TailStick on every push to main and on every pull request. This replaces
-# upstream's workflows, which are written for Tailscale's own repository and release process.
+# Checks and builds TailStick on pushes to main and on pull requests. Only the checks that the
+# change can affect are run: scripts/tailstick-changes.sh decides which. This replaces upstream's
+# workflows, which are written for Tailscale's own repository and release process.
 
 on:
   push:
@@ -12,13 +13,44 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the run for the older one. Pushes to main are never
+# cancelled or merged into one: each run only checks what its own push changed, so skipping one
+# would leave that push unchecked.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      headers: ${{ steps.changes.outputs.headers }}
+      go: ${{ steps.changes.outputs.go }}
+      build: ${{ steps.changes.outputs.build }}
+      kotlin: ${{ steps.changes.outputs.kotlin }}
+      smoke: ${{ steps.changes.outputs.smoke }}
+    steps:
+      # Full history, so the commits can be compared, but without file contents, which the
+      # comparison does not need.
+      - name: Check out code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Work out which checks this change needs
+        id: changes
+        uses: ./.github/actions/changes
+        with:
+          base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          head: ${{ github.sha }}
+
   checks:
     name: Source checks and Go tests
+    needs: changes
+    if: needs.changes.outputs.headers == 'true' || needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -26,21 +58,27 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: License headers
+        if: needs.changes.outputs.headers == 'true'
         run: ./scripts/check_license_headers.sh .
 
       - name: go mod tidy is clean
+        if: needs.changes.outputs.go == 'true'
         run: |
           ./tool/go mod tidy
           git diff --name-only --exit-code || (echo "The files above need updating. Run './tool/go mod tidy'."; exit 1)
 
       - name: Left-out engine features
+        if: needs.changes.outputs.go == 'true'
         run: make firetv-check
 
       - name: Go tests
+        if: needs.changes.outputs.go == 'true'
         run: make go-test
 
   build:
     name: Build APKs
+    needs: changes
+    if: needs.changes.outputs.build == 'true' || needs.changes.outputs.kotlin == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -56,10 +94,12 @@ jobs:
       - name: Install the Android SDK
         uses: ./.github/actions/android-sdk
 
+      # The Kotlin unit tests run as part of the build, unless no Kotlin changed.
       - name: Build and test
-        run: make firetv
+        run: make firetv TAILSTICK_GRADLE_CHECKS="${{ needs.changes.outputs.kotlin == 'true' && 'test' || '' }}"
 
       - name: Kotlin formatting
+        if: needs.changes.outputs.kotlin == 'true'
         run: (cd android && ./gradlew ktfmtCheck)
 
       # These APKs are signed with a throwaway debug key, because pull requests cannot see the

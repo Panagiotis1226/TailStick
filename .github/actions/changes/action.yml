@@ -1,0 +1,40 @@
+name: Work out which checks a change needs
+description: >
+  Runs scripts/tailstick-changes.sh on the commits being checked, so a workflow can skip the jobs
+  and steps that the change cannot affect. Needs a checkout with full history (fetch-depth 0).
+
+inputs:
+  base:
+    description: The commit the change starts from. Empty means run everything.
+    required: false
+    default: ""
+  head:
+    description: The commit the change ends at.
+    required: true
+
+outputs:
+  headers:
+    description: Run the licence header check.
+    value: ${{ steps.run.outputs.headers }}
+  go:
+    description: Run go mod tidy, the feature guard and the Go tests.
+    value: ${{ steps.run.outputs.go }}
+  build:
+    description: Build the engine and the APKs.
+    value: ${{ steps.run.outputs.build }}
+  kotlin:
+    description: Run the Kotlin unit tests and the format check.
+    value: ${{ steps.run.outputs.kotlin }}
+  smoke:
+    description: Run the emulator test.
+    value: ${{ steps.run.outputs.smoke }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        HEAD: ${{ inputs.head }}
+      run: ./scripts/tailstick-changes.sh "$BASE" "$HEAD" | tee -a "$GITHUB_OUTPUT"

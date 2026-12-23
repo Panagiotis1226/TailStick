@@ -186,6 +186,10 @@ FIRETV_BUILD_TAGS := $(addprefix ts_omit_,$(FIRETV_OMIT))
 TAILSTICK_PGO ?= $(CURDIR)/libtailscale/tailstick.pgo
 TAILSTICK_GOFLAGS := $(if $(wildcard $(TAILSTICK_PGO)),-pgo=$(TAILSTICK_PGO))
 
+# Gradle tasks to run before the APKs are assembled. CI empties this when a change touches no
+# Kotlin, so the unit tests are not repeated for nothing.
+TAILSTICK_GRADLE_CHECKS ?= test
+
 TAILSTICK_APK_DIR := android/build/outputs/apk/tailstick/release
 tailstick_empty :=
 tailstick_space := $(tailstick_empty) $(tailstick_empty)
@@ -209,7 +213,7 @@ firetv: firetv-check ## Build the TailStick APKs
 	@# without an arm64 library, and on a repeat build hands Gradle the engine of the build before.
 	GOFLAGS="$(strip $(GOFLAGS) $(TAILSTICK_GOFLAGS))" $(MAKE) build-unstripped-aar GOMOBILE_TARGET=$(TAILSTICK_GOMOBILE_TARGET) GOMOBILE_BUILD_TAGS="$(FIRETV_BUILD_TAGS)"
 	cp $(UNSTRIPPED_AAR) $(LIBTAILSCALE_AAR)
-	(cd android && ./gradlew test assembleRelease -PabiSplits -Ptailstick.abis=$(TAILSTICK_ABI_LIST))
+	(cd android && ./gradlew $(TAILSTICK_GRADLE_CHECKS) assembleRelease -PabiSplits -Ptailstick.abis=$(TAILSTICK_ABI_LIST))
 	install -C $(TAILSTICK_APK_DIR)/android-tailstick-universal-release.apk tailstick.apk
 	for abi in $(TAILSTICK_ABIS); do \
 		install -C $(TAILSTICK_APK_DIR)/android-tailstick-$$abi-release.apk tailstick-$$abi.apk || exit 1; \
