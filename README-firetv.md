@@ -256,14 +256,14 @@ in `dist/SHA256SUMS`. Pick the file for your device as described under "Build" a
 
    ```
    adb connect <fire-tv-ip>:5555
-   adb install -r dist/tailstick-0.1.0-armeabi-v7a.apk
+   adb install -r dist/tailstick-0.2.0-armeabi-v7a.apk
    ```
 
    Without a computer: install the Downloader app on the Fire TV, allow it to install unknown
    apps (Settings → My Fire TV → Developer options), and give it this address:
 
    ```
-   https://github.com/Panagiotis1226/TailStick/raw/main/dist/tailstick-0.1.0-universal.apk
+   https://github.com/Panagiotis1226/TailStick/raw/main/dist/tailstick-0.2.0-universal.apk
    ```
 
    The universal APK works on every Fire TV that can run the app, so there is nothing to choose.
