@@ -147,7 +147,15 @@ open class IPNService : VpnService(), libtailscale.IPNService {
       tunnelRequested = false
     }
     updateVpnStatus(false)
+    // If nobody asked for the tunnel to go away, bring it back in seconds.
+    TunnelMonitor.onServiceGone(this, "service destroyed")
     super.onDestroy()
+  }
+
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    // Some systems kill the whole process when the app is swiped away, service included.
+    TunnelMonitor.onServiceGone(this, "app removed from recents")
+    super.onTaskRemoved(rootIntent)
   }
 
   override fun onRevoke() {

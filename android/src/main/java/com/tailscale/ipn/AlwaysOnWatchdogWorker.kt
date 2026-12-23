@@ -10,14 +10,18 @@ import androidx.work.WorkerParameters
  * Periodic check that brings the tunnel back when it should be up but is not, for example after the
  * system killed the process under memory pressure and did not restart the service.
  *
- * It deliberately does nothing while the tunnel service is alive, and never overrides a manual
- * disconnect.
+ * This is the last line of defence. [TunnelMonitor] reacts much sooner and also looks at whether a
+ * running tunnel is really working; this worker exists for the case where the monitor's alarm was
+ * lost. Starting the process to run it restarts the monitor too.
+ *
+ * It never overrides a manual disconnect.
  */
 class AlwaysOnWatchdogWorker(appContext: Context, workerParams: WorkerParameters) :
     Worker(appContext, workerParams) {
 
   override fun doWork(): Result {
     val context = applicationContext
+    TunnelMonitor.sync(context)
     if (
         shouldReconnect(
             keepConnected = AlwaysOn.keepConnected(context),

@@ -5,6 +5,7 @@ package com.tailscale.ipn
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.VpnService
+import android.os.Build
 import androidx.core.content.edit
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -18,9 +19,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * AlwaysOn holds the app-level "stay connected" behaviour that does not depend on the system's
- * always-on VPN setting (which Fire OS hides): start on boot, a periodic watchdog that brings the
- * tunnel back if it died, and an optional keep-awake lock for devices that route traffic for
- * others.
+ * always-on VPN setting (which Fire OS hides): start on boot, a monitor and a periodic watchdog
+ * that bring the tunnel back if it died or stopped working, and an optional keep-awake lock for
+ * devices that route traffic for others.
  *
  * Everything here reads plain SharedPreferences, so it is safe to call before the Go backend has
  * been initialized (for example from a boot receiver).
@@ -141,8 +142,22 @@ object AlwaysOn {
         .enqueueUniqueWork(RECONNECT_WORK, ExistingWorkPolicy.KEEP, request)
   }
 
-  /** Schedules or cancels the watchdog to match the "keep connected" setting. */
+  /**
+   * Brings the tunnel up from wherever the caller happens to be running. Up to Android 11, which
+   * covers every Fire OS release, a foreground service can be started directly from the background,
+   * and that is the fastest way. Later versions refuse that, so go through the expedited worker.
+   */
+  fun reconnect(context: Context, reason: String) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+      startNow(context, reason)
+    } else {
+      requestReconnect(context, reason)
+    }
+  }
+
+  /** Starts or stops the monitor and the watchdog to match the "keep connected" setting. */
   fun syncWatchdog(context: Context) {
+    TunnelMonitor.sync(context)
     val workManager = WorkManager.getInstance(context.applicationContext)
     if (keepConnected(context)) {
       val request =

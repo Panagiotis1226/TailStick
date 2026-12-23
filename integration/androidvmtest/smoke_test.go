@@ -12,7 +12,7 @@ func TestAndroidSmoke(t *testing.T) {
 	prepareDeviceForUI(t, e.adb)
 	disableBrowser(t, e)
 
-	var launched bool
+	var launched, connected bool
 	t.Run("App launches", func(t *testing.T) {
 		recordScreen(t, e.adb)
 		launchApp(t, e)
@@ -31,5 +31,19 @@ func TestAndroidSmoke(t *testing.T) {
 		waitForNodeCount(t, e.control, 2)
 		e.checkPeerTraffic(t)
 		checkSettingsShowServer(t, e)
+		connected = true
+	})
+	// TailStick: the always-on monitor, on the tunnel the steps above brought up.
+	t.Run("Monitor sees a healthy tunnel", func(t *testing.T) {
+		if !connected {
+			t.Skip("needs Log in to a custom control server to pass")
+		}
+		checkMonitorSeesHealthyTunnel(t, e)
+	})
+	t.Run("Tunnel comes back after the process is killed", func(t *testing.T) {
+		if !connected {
+			t.Skip("needs Log in to a custom control server to pass")
+		}
+		checkRecoversFromProcessKill(t, e)
 	})
 }

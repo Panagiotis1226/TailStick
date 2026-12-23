@@ -27,6 +27,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Restarts the app and the tunnel if the process dies. Only this app can trigger it. -->
+        <receiver
+            android:name="com.tailscale.ipn.TunnelMonitor$AlarmReceiver"
+            android:exported="false" />
+
         <!--
             A TV has no share sheet, so the "share to Tailscale" target is dead weight and one less
             exported entry point. Receiving Taildrop files is unaffected.
