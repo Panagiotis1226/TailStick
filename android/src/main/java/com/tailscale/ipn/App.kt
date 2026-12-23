@@ -141,8 +141,9 @@ class App : UninitializedApp(), libtailscale.AppContext, ViewModelStoreOwner {
     )
     try {
       AlwaysOn.syncWatchdog(this)
+      MemoryPressure.register(this)
     } catch (e: Exception) {
-      Log.w(TAG, "Failed to schedule always-on watchdog: $e")
+      Log.w(TAG, "Failed to set up always-on: $e")
     }
   }
 

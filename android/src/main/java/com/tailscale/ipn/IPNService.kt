@@ -50,13 +50,12 @@ open class IPNService : VpnService(), libtailscale.IPNService {
     app = App.get()
     current = this
     // Routes can be advertised or withdrawn while the tunnel is up, so follow the prefs.
-    keepAwakeJob =
-        scope.launch {
-          Notifier.prefs
-              .map { it?.AdvertiseRoutes.isNullOrEmpty() }
-              .distinctUntilChanged()
-              .collect { syncKeepAwake() }
-        }
+    keepAwakeJob = scope.launch {
+      Notifier.prefs
+          .map { it?.AdvertiseRoutes.isNullOrEmpty() }
+          .distinctUntilChanged()
+          .collect { syncKeepAwake() }
+    }
 
     NetworkChangeCallback.setUnderlyingNetworkListener { network ->
       updateUnderlyingNetwork(network)

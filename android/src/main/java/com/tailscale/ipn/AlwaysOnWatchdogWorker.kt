@@ -18,11 +18,13 @@ class AlwaysOnWatchdogWorker(appContext: Context, workerParams: WorkerParameters
 
   override fun doWork(): Result {
     val context = applicationContext
-    if (shouldReconnect(
-        keepConnected = AlwaysOn.keepConnected(context),
-        userDisconnected = AlwaysOn.userDisconnected(context),
-        tunnelRequested = IPNService.tunnelRequested,
-    )) {
+    if (
+        shouldReconnect(
+            keepConnected = AlwaysOn.keepConnected(context),
+            userDisconnected = AlwaysOn.userDisconnected(context),
+            tunnelRequested = IPNService.tunnelRequested,
+        )
+    ) {
       AlwaysOn.requestReconnect(context, "watchdog")
     }
     return Result.success()

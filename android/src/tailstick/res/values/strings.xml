@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) Tailscale Inc & AUTHORS -->
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- TailStick's strings. A value here replaces the same-named one in src/main. -->
+<resources>
+    <string name="app_name" translatable="false">TailStick</string>
+
+    <!-- Always-on settings -->
+    <string name="always_on">Always-on</string>
+    <string name="always_on_subtitle">Start on boot, reconnect automatically, stay awake while routing</string>
+    <string name="always_on_start_on_boot">Start on boot</string>
+    <string name="always_on_start_on_boot_subtitle">Connect automatically when the device starts, without opening the app.</string>
+    <string name="always_on_keep_connected">Keep connected</string>
+    <string name="always_on_keep_connected_subtitle">Reconnect if the connection stops unexpectedly or after an app update. Disconnecting by hand is respected until you connect again or the device restarts.</string>
+    <string name="always_on_keep_awake">Keep device awake while routing</string>
+    <string name="always_on_keep_awake_subtitle">While this device is an exit node or subnet router, holds the CPU and Wi-Fi on so it keeps forwarding traffic with the screen off. Has no effect, and costs no power, when it is not routing for other devices.</string>
+    <string name="always_on_system_header">System settings</string>
+    <string name="always_on_battery">Battery optimisation</string>
+    <string name="always_on_battery_exempt">Exempt. The system will not restrict this app in the background.</string>
+    <string name="always_on_battery_not_exempt">Not exempt. Select to ask the system to stop restricting this app.</string>
+    <string name="always_on_system_vpn">System always-on VPN</string>
+    <string name="always_on_system_vpn_subtitle">Lets the system itself restart the VPN. Select to open the VPN settings, where available.</string>
+    <string name="always_on_adb_title">Set it with adb</string>
+    <string name="always_on_adb_explanation">This device does not show that setting. You can apply it from a computer with adb instead:</string>
+    <string name="always_on_adb_footer">On Fire TV the system screens for these two settings are usually hidden. The adb commands shown when you select them have the same effect.</string>
+</resources>

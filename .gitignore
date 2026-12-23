@@ -68,3 +68,6 @@ tailscale.version
 
 # Sideload signing key (keep it private and backed up; never commit it)
 /signing/
+
+# TailStick build outputs
+/tailstick-symbols.zip

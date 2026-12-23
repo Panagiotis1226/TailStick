@@ -47,8 +47,7 @@ object AlwaysOn {
     prefs(context).edit { putBoolean(KEY_START_ON_BOOT, value) }
   }
 
-  fun keepConnected(context: Context): Boolean =
-      prefs(context).getBoolean(KEY_KEEP_CONNECTED, true)
+  fun keepConnected(context: Context): Boolean = prefs(context).getBoolean(KEY_KEEP_CONNECTED, true)
 
   fun setKeepConnected(context: Context, value: Boolean) {
     prefs(context).edit { putBoolean(KEY_KEEP_CONNECTED, value) }
@@ -70,9 +69,9 @@ object AlwaysOn {
 
   /**
    * Whether the keep-awake locks should be held right now. They only earn their cost while other
-   * devices depend on this one to forward packets, which is when it advertises routes (an exit
-   * node advertises the default routes). A device that is only a client can sleep normally: the
-   * system wakes it for its own traffic.
+   * devices depend on this one to forward packets, which is when it advertises routes (an exit node
+   * advertises the default routes). A device that is only a client can sleep normally: the system
+   * wakes it for its own traffic.
    */
   fun shouldHoldKeepAwake(
       keepAwake: Boolean,

@@ -71,6 +71,7 @@ import com.tailscale.ipn.ui.dataSource.TailnetLockSetupDataSourceImpl
 import com.tailscale.ipn.ui.dataSource.UserSwitcherDataSourceImpl
 import com.tailscale.ipn.ui.model.Ipn
 import com.tailscale.ipn.ui.navigation.AboutRoute
+import com.tailscale.ipn.ui.navigation.AlwaysOnRoute
 import com.tailscale.ipn.ui.navigation.BugReportRoute
 import com.tailscale.ipn.ui.navigation.DNSSettingsRoute
 import com.tailscale.ipn.ui.navigation.ExitNodesRoute
@@ -91,7 +92,6 @@ import com.tailscale.ipn.ui.navigation.RunExitNodeRoute
 import com.tailscale.ipn.ui.navigation.SearchRoute
 import com.tailscale.ipn.ui.navigation.SettingsRoute
 import com.tailscale.ipn.ui.navigation.SplitTunnelingRoute
-import com.tailscale.ipn.ui.navigation.AlwaysOnRoute
 import com.tailscale.ipn.ui.navigation.SubnetRoutingRoute
 import com.tailscale.ipn.ui.navigation.TaildropDirRoute
 import com.tailscale.ipn.ui.navigation.TailnetLockRoute
@@ -103,6 +103,7 @@ import com.tailscale.ipn.ui.util.DeepLinkNavigator
 import com.tailscale.ipn.ui.util.set
 import com.tailscale.ipn.ui.util.universalFit
 import com.tailscale.ipn.ui.view.AboutView
+import com.tailscale.ipn.ui.view.AlwaysOnView
 import com.tailscale.ipn.ui.view.BugReportView
 import com.tailscale.ipn.ui.view.DNSSettingsView
 import com.tailscale.ipn.ui.view.ExitNodePickerView
@@ -126,7 +127,6 @@ import com.tailscale.ipn.ui.view.RunExitNodeView
 import com.tailscale.ipn.ui.view.SearchView
 import com.tailscale.ipn.ui.view.SettingsView
 import com.tailscale.ipn.ui.view.SplitTunnelAppPickerView
-import com.tailscale.ipn.ui.view.AlwaysOnView
 import com.tailscale.ipn.ui.view.SubnetRoutingView
 import com.tailscale.ipn.ui.view.TaildropDirView
 import com.tailscale.ipn.ui.view.TaildropDirectoryPickerPrompt

@@ -1,0 +1,125 @@
+// Copyright (c) Tailscale Inc & AUTHORS
+// SPDX-License-Identifier: BSD-3-Clause
+
+// TailStick's build settings. build.gradle.kts is upstream's file and applies this one with a
+// single line, so that merges from upstream do not conflict with the fork's settings. Together with
+// src/tailstick (manifest additions, name, icons, strings) this is everything that turns the
+// upstream app into TailStick.
+
+def localProps = new Properties()
+def localPropsFile = file("local.properties")
+if (localPropsFile.exists()) {
+  localPropsFile.withInputStream { localProps.load(it) }
+}
+
+// A setting from the environment (used by CI) or, failing that, android/local.properties.
+def setting = { String env, String key ->
+  System.getenv(env) ?: localProps.getProperty(key, "")
+}
+
+def forkVersion = file("../TAILSTICK_VERSION").text.trim()
+
+// CPU types to package. Fire TV devices are all ARM; the emulator tests ask for x86_64.
+def allAbis = ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"]
+def abis = (findProperty("tailstick.abis") ?: "armeabi-v7a,arm64-v8a").toString().split(",").collect { it.trim() }
+abis.each {
+  if (!allAbis.contains(it)) {
+    throw new GradleException("tailstick.abis: unknown ABI '${it}'")
+  }
+}
+
+// Code shrinking. Upstream's rules keep every class of the app whether it is used or not
+// ("-keep class com.tailscale.ipn.** { *; }"), so the shrinker cannot drop screens and helpers that
+// nothing reaches, such as the share screen TailStick removes. This relaxes that one rule to "keep
+// it as it is, unless it is unused": names stay readable in stack traces and nothing that runs is
+// rewritten. Every other upstream rule, including the full keep on the MDM classes that are read
+// by reflection, is carried over unchanged, so new rules from upstream keep applying.
+def blanketKeep = "-keep class com.tailscale.ipn.** { *; }"
+def shrinkerRules = layout.buildDirectory.file("tailstick/proguard-rules.pro")
+def tailstickShrinkerRules = tasks.register("tailstickShrinkerRules") {
+  def upstreamRules = file("proguard-rules.pro")
+  inputs.file(upstreamRules)
+  outputs.file(shrinkerRules)
+  doLast {
+    def text = upstreamRules.text
+    if (!text.contains(blanketKeep)) {
+      throw new GradleException(
+          "proguard-rules.pro no longer contains '${blanketKeep}'. Upstream changed its rules; " +
+              "update tailstick.gradle to match.")
+    }
+    shrinkerRules.get().asFile.text =
+        text.replace(blanketKeep, "-keep,allowshrinking class com.tailscale.ipn.** { *; }")
+  }
+}
+tasks.configureEach {
+  if (it.name.startsWith("minify") || it.name.startsWith("lintVital") || it.name.contains("Proguard")) {
+    it.dependsOn(tailstickShrinkerRules)
+  }
+}
+
+android {
+  buildTypes {
+    release {
+      setProguardFiles(
+          [getDefaultProguardFile("proguard-android-optimize.txt"), shrinkerRules.get().asFile])
+    }
+  }
+
+  def storeFilePath = setting("TAILSTICK_KEYSTORE", "sideload.storeFile")
+  if (storeFilePath) {
+    signingConfigs {
+      sideload {
+        storeFile file(storeFilePath)
+        storePassword setting("TAILSTICK_KEYSTORE_PASSWORD", "sideload.storePassword")
+        keyAlias setting("TAILSTICK_KEY_ALIAS", "sideload.keyAlias")
+        keyPassword setting("TAILSTICK_KEY_PASSWORD", "sideload.keyPassword")
+      }
+    }
+  }
+
+  productFlavors {
+    tailstick {
+      dimension "version"
+
+      // A distinct id from upstream's com.tailscale.ipn, so this fork installs alongside the
+      // official app and is never mistaken for it. The code namespace is unchanged.
+      applicationId "io.github.panagiotis1226.tailstick"
+
+      // The Tailscale version stays first because the app reads it from there; the fork's own
+      // version follows it.
+      versionNameSuffix "-tailstick${forkVersion}"
+
+      // Optional control server (e.g. a Headscale URL) prefilled on the "Use an alternate server"
+      // screen, so it does not have to be typed with a TV remote.
+      def controlUrl = setting("TAILSTICK_DEFAULT_CONTROL_URL", "tailstick.defaultControlUrl")
+          .replace("\\", "").replace("\"", "")
+      buildConfigField "String", "DEFAULT_CONTROL_URL", "\"${controlUrl}\""
+
+      // Release builds are signed with your own key when one is configured (see README-firetv.md).
+      // Without one they fall back to the debug key, so that CI and first-time builds still produce
+      // an installable APK. Such an APK cannot be updated by a properly signed one.
+      signingConfig signingConfigs.findByName("sideload") ?: signingConfigs.debug
+    }
+  }
+
+  // Some libraries ship small native helpers for every CPU type. Leave out the ones this build has
+  // no engine for; otherwise an x86 device would accept the APK and then crash on start.
+  packaging {
+    jniLibs {
+      (allAbis - abis).each { excludes.add("lib/${it}/**") }
+    }
+  }
+
+  // One APK per CPU type, plus one that carries them all. A device only needs the native library
+  // for its own CPU, and that library is most of the APK. Opt in with -PabiSplits.
+  if (project.hasProperty("abiSplits")) {
+    splits {
+      abi {
+        enable true
+        reset()
+        include(*abis)
+        universalApk true
+      }
+    }
+  }
+}

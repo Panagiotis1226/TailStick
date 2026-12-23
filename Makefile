@@ -158,32 +158,94 @@ debug-unstripped: build-unstripped-aar
 .PHONY: apk
 apk: $(DEBUG_APK)
 
-# Sideloadable, release-optimised APKs for Fire TV / Android TV. Builds the Go engine for ARM only,
-# which is every Fire TV device, and writes one APK per CPU type plus one that carries both. Signs
-# with the keystore named in android/local.properties (see README-firetv.md).
-#
-# If android/libs/libtailscale.aar already exists from an all-ABI build, remove it first so that it
-# is rebuilt for ARM only.
-FIRETV_APK := tailstick.apk
+# ------------------------------------------------------------------------------
+# TailStick (see README-firetv.md). Everything the fork adds to this Makefile is in this block,
+# except the GOMOBILE_TARGET variable above.
+# ------------------------------------------------------------------------------
 
-# Engine features left out of the Fire TV build. Each is either a server-side role an Android app
-# cannot take on (BIRD, tap, TPM, relay server, app connectors, serve, ACME) or tooling that has no
+# CPU types TailStick is built for. Every Fire TV device is ARM. The emulator smoke test overrides
+# both to build for x86_64.
+TAILSTICK_ABIS ?= armeabi-v7a arm64-v8a
+TAILSTICK_GOMOBILE_TARGET ?= android/arm,android/arm64
+
+# Engine features left out of the build. Each is either a server-side role an Android app cannot
+# take on (BIRD, tap, TPM, relay server, app connectors, serve, ACME) or tooling that has no
 # Android front end (self-update, doctor, packet capture, web client, debug helpers). Leaving them
 # out makes the native library smaller, so it loads faster and maps less memory. The engine's own
 # feature system guarantees the rest keeps working without them; do not add anything the app calls
 # (Taildrop, Taildrive, tailnet lock, exit nodes, subnet routes, port mapping).
+# `make firetv-check` guards this list.
 FIRETV_OMIT := ace acme appconnectors bird cachenetmap capture clientupdate conn25 debugeventbus \
 	debugportmapper doctor linkspeed listenrawdisco outboundproxy portlist relayserver sdnotify \
 	serve syslog tap tpm tundevstats wakeonlan webclient
 FIRETV_BUILD_TAGS := $(addprefix ts_omit_,$(FIRETV_OMIT))
 
+# CPU profile used for profile-guided optimisation of the engine. It is recorded from the tunnel
+# workload in integration/tailstickpgo (`make firetv-pgo`) and lets the compiler optimise the code
+# that carries traffic. Set TAILSTICK_PGO= to build without it.
+TAILSTICK_PGO ?= $(CURDIR)/libtailscale/tailstick.pgo
+TAILSTICK_GOFLAGS := $(if $(wildcard $(TAILSTICK_PGO)),-pgo=$(TAILSTICK_PGO))
+
+TAILSTICK_APK_DIR := android/build/outputs/apk/tailstick/release
+tailstick_empty :=
+tailstick_space := $(tailstick_empty) $(tailstick_empty)
+tailstick_comma := ,
+TAILSTICK_ABI_LIST := $(subst $(tailstick_space),$(tailstick_comma),$(strip $(TAILSTICK_ABIS)))
+
+# tailscale.version names this repository's HEAD commit, and the app's version label is built from
+# it. Upstream's rule only rebuilds the file on a branch switch, so after a commit it kept naming
+# the previous one. Rebuild it whenever HEAD is not the commit it names.
+ifneq ($(shell grep -qs "\"$$(git rev-parse HEAD 2>/dev/null)\"" tailscale.version && echo current),current)
+.PHONY: tailscale.version
+endif
+
+# Sideloadable, release-optimised APKs for Fire TV / Android TV: one per CPU type plus one that
+# carries them all, and the engine's debug symbols. Signs with the keystore named in
+# android/local.properties, or with the debug key if there is none (see README-firetv.md).
 .PHONY: firetv
-firetv:
-	$(MAKE) libtailscale GOMOBILE_TARGET=android/arm,android/arm64 GOMOBILE_BUILD_TAGS="$(FIRETV_BUILD_TAGS)"
-	(cd android && ./gradlew test assembleRelease -PabiSplits)
-	install -C android/build/outputs/apk/release/android-universal-release.apk $(FIRETV_APK)
-	install -C android/build/outputs/apk/release/android-armeabi-v7a-release.apk tailstick-armeabi-v7a.apk
-	install -C android/build/outputs/apk/release/android-arm64-v8a-release.apk tailstick-arm64-v8a.apk
+firetv: firetv-check ## Build the TailStick APKs
+	@# The engine goes to Gradle as built, and Gradle strips its debug symbols when it packages the
+	@# APK. Upstream's `libtailscale` target is not used here: it strips one CPU type by hand, fails
+	@# without an arm64 library, and on a repeat build hands Gradle the engine of the build before.
+	GOFLAGS="$(strip $(GOFLAGS) $(TAILSTICK_GOFLAGS))" $(MAKE) build-unstripped-aar GOMOBILE_TARGET=$(TAILSTICK_GOMOBILE_TARGET) GOMOBILE_BUILD_TAGS="$(FIRETV_BUILD_TAGS)"
+	cp $(UNSTRIPPED_AAR) $(LIBTAILSCALE_AAR)
+	(cd android && ./gradlew test assembleRelease -PabiSplits -Ptailstick.abis=$(TAILSTICK_ABI_LIST))
+	install -C $(TAILSTICK_APK_DIR)/android-tailstick-universal-release.apk tailstick.apk
+	for abi in $(TAILSTICK_ABIS); do \
+		install -C $(TAILSTICK_APK_DIR)/android-tailstick-$$abi-release.apk tailstick-$$abi.apk || exit 1; \
+	done
+	$(MAKE) firetv-symbols
+
+# Debug symbols for the engine, per CPU type. A native crash report (tombstone) from a device can
+# only be decoded with the symbols of the exact build that crashed, so keep this file next to each
+# APK you install. Upstream's `debug-symbols` target keeps them for one CPU type only.
+.PHONY: firetv-symbols
+firetv-symbols: ## Write tailstick-symbols.zip from the engine that was last built
+	rm -rf android/build/tailstick-symbols tailstick-symbols.zip
+	for abi in $(TAILSTICK_ABIS); do \
+		mkdir -p android/build/tailstick-symbols/$$abi && \
+		unzip -p $(ABS_UNSTRIPPED_AAR) jni/$$abi/libgojni.so > android/build/tailstick-symbols/$$abi/libgojni.so && \
+		$(STRIP_TOOL) --only-keep-debug android/build/tailstick-symbols/$$abi/libgojni.so android/build/tailstick-symbols/$$abi/libgojni.so.debug && \
+		rm android/build/tailstick-symbols/$$abi/libgojni.so || exit 1; \
+	done
+	(cd android/build/tailstick-symbols && zip -qr $(CURDIR)/tailstick-symbols.zip .)
+
+# Re-records the profile. Do this after merging a new upstream release: a profile recorded from
+# older source still works, but matches less of the code each time. The workload runs on this
+# machine, not on a device, with the same pure-Go ciphers a 32-bit ARM device uses (`purego`).
+.PHONY: firetv-pgo
+firetv-pgo: ## Re-record the profile used for profile-guided optimisation
+	mkdir -p android/build
+	./tool/go test -tags "$$(./build-tags.sh) purego" -run=NONE -bench=Tunnel -benchtime=30s \
+		-cpuprofile=$(CURDIR)/libtailscale/tailstick.pgo -o android/build/tailstickpgo.test ./integration/tailstickpgo
+
+.PHONY: firetv-check
+firetv-check: ## Check the list of left-out engine features against the engine source
+	./scripts/check-tailstick-features.sh $(FIRETV_OMIT)
+
+.PHONY: firetv-features-update
+firetv-features-update: ## Regenerate the list of packages the build must keep out
+	./scripts/check-tailstick-features.sh --update $(FIRETV_OMIT)
 
 .PHONY: tailscale-debug
 tailscale-debug: $(DEBUG_APK)
