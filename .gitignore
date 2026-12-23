@@ -71,3 +71,6 @@ tailscale.version
 
 # TailStick build outputs
 /tailstick-symbols.zip
+
+# The APKs of the current release are kept in dist/ on purpose.
+!/dist/*.apk

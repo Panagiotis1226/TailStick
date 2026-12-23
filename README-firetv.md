@@ -193,14 +193,26 @@ The release workflow needs four repository secrets (Settings → Secrets and var
 
 ## Install on a Fire TV
 
+Ready-built, signed APKs of the current release are in [`dist/`](dist/), with their SHA-256 sums
+in `dist/SHA256SUMS`. Pick the file for your device as described under "Build" above.
+
 1. On the Fire TV: Settings → My Fire TV → Developer options → turn on ADB debugging.
    (If Developer options is missing, open About and press Select on the device name seven times.)
 2. From a computer on the same network:
 
    ```
    adb connect <fire-tv-ip>:5555
-   adb install -r tailstick-armeabi-v7a.apk
+   adb install -r dist/tailstick-0.1.0-armeabi-v7a.apk
    ```
+
+   Without a computer: install the Downloader app on the Fire TV, allow it to install unknown
+   apps (Settings → My Fire TV → Developer options), and give it this address:
+
+   ```
+   https://github.com/Panagiotis1226/TailStick/raw/main/dist/tailstick-0.1.0-universal.apk
+   ```
+
+   The universal APK works on every Fire TV that can run the app, so there is nothing to choose.
 
 3. Open TailStick, accept the VPN prompt, and log in to your Headscale server.
 4. In Headscale, approve the routes the node advertises. Exit node and subnet routes do nothing

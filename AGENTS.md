@@ -29,4 +29,6 @@ request opened against it, on any branch.
   `release-branch/1.106`. Keep the fork's changes small and separate from
   upstream's files where possible, so upstream releases stay easy to merge. See
   `README-firetv.md` for the list of files the fork adds and edits.
-- Never commit the signing keystore, `android/local.properties`, or built APKs.
+- Never commit the signing keystore or `android/local.properties`.
+- Built APKs are committed only in `dist/`, which holds the current release
+  build, and only when asked. Do not commit build outputs anywhere else.
