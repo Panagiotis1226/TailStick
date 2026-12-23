@@ -28,6 +28,8 @@ runs:
     - name: Fetch Gradle and the build plugins
       shell: bash
       run: |
+        # Gradle will not start without the version file, which the Makefile generates.
+        make tailscale.version
         cd android
         for attempt in 1 2 3; do
           ./gradlew --quiet help && exit 0
