@@ -95,6 +95,11 @@ func checkRecoversFromProcessKill(t *testing.T, e *androidEnv) {
 	e.adb.run(t, "shell", "input", "keyevent", "KEYCODE_HOME")
 	time.Sleep(2 * time.Second)
 
+	// The auth key is used once, to add the device. A restarted app registers again with the key
+	// the device already has, as it would with Headscale, so the test server must not demand the
+	// auth key a second time.
+	e.control.RequireAuthKey = ""
+
 	killed := time.Now()
 	e.adb.run(t, "shell", "su", "0", "kill", "-9", oldPID)
 
@@ -122,5 +127,28 @@ func checkRecoversFromProcessKill(t *testing.T, e *androidEnv) {
 		time.Sleep(2 * time.Second)
 	}
 	t.Logf("monitor log:\n%s", monitorLog(e))
+	t.Logf("engine log:\n%s", engineLog(e, newPID))
 	t.Fatalf("the tunnel did not carry traffic again within %v of the process being killed", recoveryWait)
+}
+
+// engineLog returns what the restarted process logged about logging in and bringing the tunnel
+// up, to show where a failed recovery stopped.
+func engineLog(e *androidEnv, pid string) string {
+	out, _ := e.adb.runOutputAllowError("logcat", "-d", "--pid="+pid)
+	var kept []string
+	for _, line := range strings.Split(out, "\n") {
+		for _, want := range []string{
+			"Switching ipn state", "RegisterReq", "authkey", "NeedsLogin", "doLogin",
+			"Establish", "IPNService", "AlwaysOn", "TunnelMonitor", "VPN", "FATAL",
+		} {
+			if strings.Contains(line, want) {
+				kept = append(kept, line)
+				break
+			}
+		}
+	}
+	if len(kept) > 80 {
+		kept = kept[len(kept)-80:]
+	}
+	return strings.Join(kept, "\n")
 }
