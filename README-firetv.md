@@ -25,7 +25,7 @@ Added by this fork, under Settings → Always-on:
 | Setting | Default | What it does |
 |---|---|---|
 | Start on boot | On | Connects after the device boots, without opening the app. |
-| Keep connected | On | Reconnects after an app update, and a 15-minute watchdog brings the tunnel back if the system killed it. A manual disconnect is respected until you connect again or the device restarts. |
+| Keep connected | On | Checks every 30 seconds that the tunnel really works and repairs it if not, and brings the app back if the system killed it. See "How Keep connected works" below. A manual disconnect is respected until you connect again or the device restarts. |
 | Keep device awake while routing | On for TV devices | While the device is an exit node or subnet router, holds a CPU and Wi-Fi lock so it keeps forwarding traffic with the screen off. Does nothing when the device is only a client. |
 | Battery optimisation | n/a | Shows whether the app is exempt and asks the system for the exemption. |
 | System always-on VPN | n/a | Opens the system VPN settings. |
@@ -46,6 +46,38 @@ Other changes:
 - No "share to Tailscale" target, which a TV has no use for. Receiving Taildrop files still works.
 - The node reports itself to the control server as the app `tailstick` (the `App` field of its
   host information). The Tailscale version it reports is unchanged.
+
+## How Keep connected works
+
+A running VPN service is not proof of a working tunnel, so the app asks the engine for its real
+state every 30 seconds and acts on what it finds:
+
+| What it finds | What it does |
+|---|---|
+| The service is gone | Starts it again at once. |
+| The engine is stopped, though nobody disconnected | Asks it to connect, after two checks in a row. |
+| The engine says it is running, but the VPN interface is not up | Restarts the tunnel, after four checks. |
+| The engine is stuck starting, and the device has a network | Restarts the tunnel, after six checks. |
+| The engine does not answer at all | Restarts the app's process, after three checks, and at most once in 30 minutes. |
+| The device is logged out, the key expired, or the VPN permission was taken away | Nothing. Only you can fix these, in the app. |
+| No network | Nothing. There is nothing to repair. |
+
+A repair that does not help doubles the wait before the next attempt, up to sixteen times the
+original wait, so a problem
+that cannot be fixed from the device (the control server being down, say) does not cause endless
+restarts.
+
+When the app itself is not running there is nobody to do the checking, so three things bring it
+back:
+
+- If the service is destroyed, or the app is swiped away, an alarm restarts it 3 seconds later.
+- Every check pushes a second alarm 90 seconds into the future. If the process dies without
+  warning, that alarm goes off and restarts it.
+- Android's periodic job scheduler runs a last check every 15 minutes, the shortest period it
+  allows.
+
+Android also restarts a killed VPN service by itself, usually within seconds; the alarms are for
+when it does not.
 
 ## Efficiency compared with the official APK
 
@@ -75,12 +107,11 @@ Where the difference comes from:
   work. You can turn it on under Settings.
 - **Wake lock only when it is needed.** See "Keep device awake while routing" above.
 - **Profile-guided optimisation.** The engine is compiled with a CPU profile of traffic going
-  through the tunnel (`libtailscale/tailstick.pgo`), so the compiler optimises the code that
-  carries packets. On the machine the profile was recorded on this gave 2.8% more throughput in
-  six paired runs of the same workload, for 0.6% more library. That machine is x86 running the
-  pure-Go ciphers a 32-bit ARM device uses; the gain on a real stick has not been measured and is
-  probably similar or smaller, because about half the CPU time is cipher arithmetic that the
-  compiler cannot improve.
+  through the tunnel (`libtailscale/tailstick.pgo`), so the compiler optimises the Go code that
+  carries packets. The gain is small: 1.4% more throughput on average over 22 paired runs, with an
+  uncertainty of about 0.8%, for 0.6% more library. That was measured on the x86 machine the
+  profile was recorded on, not on a stick. The ciphers are assembly on both and gain nothing from
+  this.
 - **Memory limit sized to the device.** Go does not know how much RAM a device has. The engine
   now reads it and sets a soft limit of one eighth of it (at least 64 MB, at most 256 MB; about
   117 MB on a 1 GB stick). In ordinary use the engine stays far below that and nothing changes; it
@@ -97,12 +128,12 @@ should reduce all three, but nothing here proves by how much.
 ## Limits you should know about
 
 - Throughput is bounded by userspace WireGuard, the same as the official app. Android gives a
-  non-root app no faster path, so this fork does not make the tunnel itself quicker. Many Fire TV
-  sticks also run a 32-bit system even on a 64-bit chip, and Go has no hand-optimised WireGuard
-  cipher for 32-bit ARM, so expect modest speeds from a stick used as an exit node.
-- The watchdog period is 15 minutes because that is the shortest Android allows for periodic work.
-  A killed service is normally restarted by Android much sooner than that; the watchdog is the
-  backstop.
+  non-root app no faster path, so this fork does not make the tunnel itself quicker. The ciphers
+  are not the bottleneck: Tailscale's WireGuard already uses hand-optimised NEON assembly for them
+  on 32-bit ARM, which is what most Fire TV sticks run, and this build includes it. What limits a
+  stick used as an exit node is the rest of the path through the app, and its Wi-Fi.
+- The alarms that restart a dead app are not exact. Android may deliver them some seconds late, and
+  much later on a device that is idle on battery, which a TV stick never is.
 - A force-stop from the system settings stops everything until the app is opened again. Android
   does not let any app override that.
 - "Start on boot" needs the app to have been opened once after install, and the VPN permission to
@@ -139,7 +170,7 @@ The first `make firetv` compiles the Go engine and takes several minutes. Later 
 build cache and take about as long as the Android build alone.
 
 The app's version is upstream's version followed by TailStick's own, for example
-`1.106.8-tdb2f58742-g1a2b3c4d5-tailstick0.1.0`. TailStick's part comes from the `TAILSTICK_VERSION`
+`1.106.8-tdb2f58742-g1a2b3c4d5-tailstick0.2.0`. TailStick's part comes from the `TAILSTICK_VERSION`
 file.
 
 `make firetv` signs with the keystore named in `android/local.properties`:
@@ -174,9 +205,31 @@ Three workflows replace upstream's, which are written for Tailscale's own reposi
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| TailStick | Every push to `main`, every pull request | Licence headers, `go mod tidy`, the feature guard, Go tests, then a full `make firetv` and the Kotlin format check. Uploads debug-signed APKs. |
-| TailStick smoke test | Every push to `main`, every pull request, or by hand | Builds the release APK for the x86_64 emulator and runs upstream's emulator test against it: install, log in to a private control server with an auth key, pass traffic to another node. |
-| TailStick release | A pushed tag such as `v0.1.0` | Builds, signs and publishes the three APKs, the symbols and their SHA-256 sums as a GitHub release. |
+| TailStick | Pushes to `main`, pull requests | Licence headers, `go mod tidy`, the feature guard, Go tests, then a full `make firetv` and the Kotlin format check. Uploads debug-signed APKs. |
+| TailStick smoke test | Pushes to `main`, pull requests, or by hand | Builds the release APK for the x86_64 emulator and runs it for real: install, log in to a private control server with an auth key, pass traffic to another node, check that the always-on monitor judges that tunnel healthy, then kill the app and wait for the tunnel to carry traffic again. |
+| TailStick release | A pushed tag such as `v0.2.0` | Builds, signs and publishes the three APKs, the symbols and their SHA-256 sums as a GitHub release. |
+
+The first two only run the checks that a change can affect. `scripts/tailstick-changes.sh` maps
+changed files to groups of checks, and each job or step runs only if its group is named:
+
+| Group | Checks | Triggered by changes to |
+|---|---|---|
+| `headers` | Licence headers | Go, Kotlin and Java sources |
+| `go` | `go mod tidy`, feature guard, Go tests | Go sources, `go.mod`, the engine, the Makefile |
+| `build` | Engine and APK build | The app, the engine, the Makefile, `TAILSTICK_VERSION` |
+| `kotlin` | Kotlin unit tests, format check | Anything under `android/` |
+| `smoke` | Emulator test | The app (not its unit tests), the engine, the emulator test itself |
+
+A change to documentation or to `dist/` runs nothing. A file that matches no rule runs everything.
+Run the script without arguments to see what your uncommitted work needs:
+
+```
+scripts/tailstick-changes.sh
+```
+
+One consequence: a green result on the latest commit says that commit's changes passed, not that
+everything did. If an earlier commit failed and a later one only touched documentation, the
+failure is still there.
 
 To cut a release: set `TAILSTICK_VERSION`, commit, then tag that commit `v<version>` on `main` and
 push the tag. The release workflow refuses a tag that does not match the file or is not on `main`,
@@ -245,11 +298,14 @@ Kept apart from upstream's files:
 - `android/tailstick.gradle`: application id, version suffix, signing, CPU types, shrinker rule.
 - `android/src/tailstick/`: manifest additions, name, icons, TV banner, strings.
 - New Kotlin files: `AlwaysOn.kt`, `AlwaysOnWatchdogWorker.kt`, `BootReceiver.kt`,
-  `MemoryPressure.kt`, `ui/view/AlwaysOnView.kt`, and their tests.
+  `MemoryPressure.kt`, `TunnelHealth.kt`, `TunnelMonitor.kt`, `ui/view/AlwaysOnView.kt`, and
+  their tests.
 - New engine files: `libtailscale/tailstick.go`, `libtailscale/tailstickmem/`,
   `libtailscale/tailstick.pgo`, `integration/tailstickpgo/`.
 - `scripts/check-tailstick-features.sh`, `scripts/tailstick-trimmed-packages.txt`,
-  `TAILSTICK_VERSION`, the three workflows.
+  `scripts/tailstick-changes.sh`, `TAILSTICK_VERSION`, the three workflows and the two actions
+  under `.github/actions/`.
+- `integration/androidvmtest/tailstick_test.go`: the emulator checks of the always-on monitor.
 
 Small edits inside upstream's files, which are where a conflict can still happen:
 
@@ -257,7 +313,8 @@ Small edits inside upstream's files, which are where a conflict can still happen
 - `Makefile`: one block marked "TailStick", and the `GOMOBILE_TARGET` variable.
 - `IPNService.kt`, `App.kt`, `MainActivity.kt`, `AppRoutes.kt`, `SettingsView.kt`,
   `SettingsViewModel.kt`, `CustomLogin.kt`: the hooks for the always-on settings.
-- `integration/androidvmtest`: the application id the emulator tests look for.
+- `integration/androidvmtest`: the application id the emulator tests look for, and two extra
+  steps at the end of the smoke test.
 - `.github/dependabot.yml`, and upstream's five workflows, which are deleted. If upstream changes
   one of those, git reports a conflict; resolve it by keeping it deleted (`git rm`).
 

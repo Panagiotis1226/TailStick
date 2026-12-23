@@ -236,11 +236,13 @@ firetv-symbols: ## Write tailstick-symbols.zip from the engine that was last bui
 
 # Re-records the profile. Do this after merging a new upstream release: a profile recorded from
 # older source still works, but matches less of the code each time. The workload runs on this
-# machine, not on a device, with the same pure-Go ciphers a 32-bit ARM device uses (`purego`).
+# machine, not on a device. The ciphers run in assembly here as they do on a device (WireGuard has
+# its own for 32-bit ARM), so the profile is about the Go code around them, which is the part the
+# compiler can improve.
 .PHONY: firetv-pgo
 firetv-pgo: ## Re-record the profile used for profile-guided optimisation
 	mkdir -p android/build
-	./tool/go test -tags "$$(./build-tags.sh) purego" -run=NONE -bench=Tunnel -benchtime=30s \
+	./tool/go test -tags "$$(./build-tags.sh)" -run=NONE -bench=Tunnel -benchtime=30s \
 		-cpuprofile=$(CURDIR)/libtailscale/tailstick.pgo -o android/build/tailstickpgo.test ./integration/tailstickpgo
 
 .PHONY: firetv-check
