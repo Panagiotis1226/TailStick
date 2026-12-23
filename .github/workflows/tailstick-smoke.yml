@@ -1,14 +1,21 @@
-name: Smoke Test
+name: TailStick smoke test
+
+# Runs the app for real on an Android emulator: installs the release build, logs in to a private
+# control server with an auth key, and checks that traffic reaches another node. The APK is built
+# exactly as the ones that ship (same left-out features, same code shrinking, same optimisation
+# profile), only for the emulator's x86_64 CPU instead of ARM.
+#
+# The test itself is upstream's (integration/androidvmtest), pointed at TailStick.
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 on:
   workflow_dispatch:
-  schedule:
-    # Three runs a night, at 07:13, 07:33 and 07:53 UTC, to catch flaky tests.
-    - cron: "13,33,53 7 * * *"
+  push:
+    branches:
+      - main
   pull_request:
 
 permissions:
@@ -30,11 +37,17 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
-      - name: Build Docker build image
-        run: make docker-build-image
+      - name: Switch to Java 21
+        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        with:
+          distribution: "temurin"
+          java-version: "21"
 
-      - name: Build debug APK
-        run: make docker-tailscale-debug
+      - name: Install the Android SDK
+        uses: ./.github/actions/android-sdk
+
+      - name: Build the release APK for the emulator
+        run: make firetv TAILSTICK_ABIS=x86_64 TAILSTICK_GOMOBILE_TARGET=android/amd64
 
       - name: Build Docker test image
         run: make docker-build-android-integration-image
@@ -42,7 +55,7 @@ jobs:
       - name: Run smoke test
         env:
           TS_TESTWRAPPER_RESULTS_SUMMARY: "1"
-        run: make android-smoke-test-run
+        run: make android-smoke-test-run DEBUG_APK=tailstick-x86_64.apk
 
       - name: Add test results to the summary
         if: always()

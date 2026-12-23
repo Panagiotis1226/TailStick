@@ -23,8 +23,8 @@ request opened against it, on any branch.
 
 ## Workflow
 
-- Work on `dev`. `main` is the release branch. Never push to `main` directly;
-  changes reach it through a pull request from `dev`.
+- Work on `main` only, unless told otherwise. Commit there and push there; do
+  not create other branches or open pull requests unless asked.
 - This is a fork of `tailscale/tailscale-android`, based on its
   `release-branch/1.106`. Keep the fork's changes small and separate from
   upstream's files where possible, so upstream releases stay easy to merge. See

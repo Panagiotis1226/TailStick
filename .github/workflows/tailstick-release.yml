@@ -1,0 +1,114 @@
+name: TailStick release
+
+# Builds, signs and publishes a release when a tag like v0.1.0 is pushed. The tag must match the
+# TAILSTICK_VERSION file and point at a commit on main.
+#
+# Needs four repository secrets (Settings -> Secrets and variables -> Actions); see
+# README-firetv.md:
+#   TAILSTICK_KEYSTORE_BASE64    the signing keystore, base64-encoded
+#   TAILSTICK_KEYSTORE_PASSWORD
+#   TAILSTICK_KEY_ALIAS
+#   TAILSTICK_KEY_PASSWORD
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag
+        run: |
+          version="$(cat TAILSTICK_VERSION)"
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match TAILSTICK_VERSION ($version)." >&2
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Tag $GITHUB_REF_NAME is not on main. Releases are cut from main." >&2
+            exit 1
+          fi
+          echo "TAILSTICK_RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Load the signing key
+        env:
+          TAILSTICK_KEYSTORE_BASE64: ${{ secrets.TAILSTICK_KEYSTORE_BASE64 }}
+          TAILSTICK_KEYSTORE_PASSWORD: ${{ secrets.TAILSTICK_KEYSTORE_PASSWORD }}
+          TAILSTICK_KEY_ALIAS: ${{ secrets.TAILSTICK_KEY_ALIAS }}
+          TAILSTICK_KEY_PASSWORD: ${{ secrets.TAILSTICK_KEY_PASSWORD }}
+        run: |
+          for name in TAILSTICK_KEYSTORE_BASE64 TAILSTICK_KEYSTORE_PASSWORD TAILSTICK_KEY_ALIAS TAILSTICK_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "Repository secret $name is not set. See README-firetv.md." >&2
+              exit 1
+            fi
+          done
+          printf '%s' "$TAILSTICK_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/tailstick.jks"
+          echo "TAILSTICK_KEYSTORE=$RUNNER_TEMP/tailstick.jks" >> "$GITHUB_ENV"
+
+      - name: Switch to Java 21
+        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Install the Android SDK
+        uses: ./.github/actions/android-sdk
+
+      - name: Build, test and sign
+        env:
+          TAILSTICK_KEYSTORE_PASSWORD: ${{ secrets.TAILSTICK_KEYSTORE_PASSWORD }}
+          TAILSTICK_KEY_ALIAS: ${{ secrets.TAILSTICK_KEY_ALIAS }}
+          TAILSTICK_KEY_PASSWORD: ${{ secrets.TAILSTICK_KEY_PASSWORD }}
+        run: make firetv
+
+      # A build without the key falls back to the debug key. Never publish one of those: a device
+      # that installed it could not take the next, properly signed, update.
+      - name: Check the signatures
+        run: |
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          for apk in tailstick*.apk; do
+            certs="$("$apksigner" verify --print-certs "$apk")"
+            if grep -q "CN=Android Debug" <<<"$certs"; then
+              echo "$apk is signed with the debug key." >&2
+              exit 1
+            fi
+            echo "$apk: $(grep 'certificate SHA-256' <<<"$certs")"
+          done
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$TAILSTICK_RELEASE_VERSION"
+          mkdir release
+          cp tailstick-armeabi-v7a.apk "release/tailstick-$v-armeabi-v7a.apk"
+          cp tailstick-arm64-v8a.apk "release/tailstick-$v-arm64-v8a.apk"
+          cp tailstick.apk "release/tailstick-$v-universal.apk"
+          cp tailstick-symbols.zip "release/tailstick-$v-symbols.zip"
+          (cd release && sha256sum -- * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "TailStick $v" \
+            --generate-notes
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/tailstick.jks"

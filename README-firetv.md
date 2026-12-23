@@ -43,6 +43,9 @@ Other changes:
 
 - Optional prefilled Headscale URL, so it does not have to be typed with a remote (see below).
 - Its own name, icon and TV banner.
+- No "share to Tailscale" target, which a TV has no use for. Receiving Taildrop files still works.
+- The node reports itself to the control server as the app `tailstick` (the `App` field of its
+  host information). The Tailscale version it reports is unchanged.
 
 ## Efficiency compared with the official APK
 
@@ -51,8 +54,8 @@ Measured on the build of Tailscale 1.106.8 against the official universal APK fo
 | | Official | TailStick |
 |---|---|---|
 | APK for a 32-bit Fire TV (`armeabi-v7a`) | 107.9 MB | 26.7 MB |
-| APK for a 64-bit device (`arm64-v8a`) | 107.9 MB | 27.7 MB |
-| Engine library, `armeabi-v7a` | 24.7 MB | 21.9 MB |
+| APK for a 64-bit device (`arm64-v8a`) | 107.9 MB | 27.6 MB |
+| Engine library, `armeabi-v7a` | 24.7 MB | 22.0 MB |
 | Engine library, `arm64-v8a` | 25.8 MB | 22.9 MB |
 
 The official figures for the engine library are from this repository's own build of the unmodified
@@ -71,9 +74,25 @@ Where the difference comes from:
   server unless you turn that off. TailStick starts with it off, which removes the periodic upload
   work. You can turn it on under Settings.
 - **Wake lock only when it is needed.** See "Keep device awake while routing" above.
+- **Profile-guided optimisation.** The engine is compiled with a CPU profile of traffic going
+  through the tunnel (`libtailscale/tailstick.pgo`), so the compiler optimises the code that
+  carries packets. On the machine the profile was recorded on this gave 2.8% more throughput in
+  six paired runs of the same workload, for 0.6% more library. That machine is x86 running the
+  pure-Go ciphers a 32-bit ARM device uses; the gain on a real stick has not been measured and is
+  probably similar or smaller, because about half the CPU time is cipher arithmetic that the
+  compiler cannot improve.
+- **Memory limit sized to the device.** Go does not know how much RAM a device has. The engine
+  now reads it and sets a soft limit of one eighth of it (at least 64 MB, at most 256 MB; about
+  117 MB on a 1 GB stick). In ordinary use the engine stays far below that and nothing changes; it
+  only makes the garbage collector work harder during a burst that would otherwise grow the heap
+  until Android kills the app. When Android reports that the device is short of memory, the engine
+  also hands its unused memory back at once instead of holding it.
+- **Unused app code removed.** Upstream keeps every class of the app whether or not anything
+  uses it. TailStick lets the shrinker drop the unused ones (about a tenth of the app's own
+  classes, 0.1 MB of APK). Classes that remain are not renamed or rewritten.
 
-What has not been measured: memory use, CPU use and power draw on a real device. A smaller
-library and less background work should reduce all three, but nothing here proves by how much.
+What has not been measured: memory use, CPU use and power draw on a real device. The changes above
+should reduce all three, but nothing here proves by how much.
 
 ## Limits you should know about
 
@@ -100,19 +119,28 @@ make androidsdk        # one-time: installs the SDK and NDK
 make firetv
 ```
 
-This writes three APKs:
+`make firetv` checks the list of left-out engine features, builds the engine, runs the unit tests
+and writes:
 
 | File | For |
 |---|---|
 | `tailstick-armeabi-v7a.apk` | 32-bit devices, which is most Fire TV sticks |
 | `tailstick-arm64-v8a.apk` | 64-bit devices |
 | `tailstick.apk` | Either; carries both libraries and is about twice the size |
+| `tailstick-symbols.zip` | The engine's debug symbols for both CPU types |
+
+Keep the symbols file with the APKs you install. A native crash report from a device can only be
+decoded with the symbols of the exact build that crashed.
 
 To see which your device needs, run `adb shell getprop ro.product.cpu.abilist`. If the list
 starts with `arm64-v8a`, use the 64-bit APK; otherwise use the 32-bit one.
 
 The first `make firetv` compiles the Go engine and takes several minutes. Later runs reuse Go's
 build cache and take about as long as the Android build alone.
+
+The app's version is upstream's version followed by TailStick's own, for example
+`1.106.8-tdb2f58742-g1a2b3c4d5-tailstick0.1.0`. TailStick's part comes from the `TAILSTICK_VERSION`
+file.
 
 `make firetv` signs with the keystore named in `android/local.properties`:
 
@@ -137,6 +165,32 @@ keytool -genkeypair -keystore signing/tailstick.jks -storetype PKCS12 \
 
 Neither `android/local.properties` nor `signing/` is committed.
 
+Without a keystore the build still works and signs with Android's debug key. Such an APK installs
+and runs, but a later, properly signed APK cannot update it; you would have to uninstall first.
+
+## Checks and releases on GitHub
+
+Three workflows replace upstream's, which are written for Tailscale's own repository:
+
+| Workflow | Runs on | What it does |
+|---|---|---|
+| TailStick | Every push to `main`, every pull request | Licence headers, `go mod tidy`, the feature guard, Go tests, then a full `make firetv` and the Kotlin format check. Uploads debug-signed APKs. |
+| TailStick smoke test | Every push to `main`, every pull request, or by hand | Builds the release APK for the x86_64 emulator and runs upstream's emulator test against it: install, log in to a private control server with an auth key, pass traffic to another node. |
+| TailStick release | A pushed tag such as `v0.1.0` | Builds, signs and publishes the three APKs, the symbols and their SHA-256 sums as a GitHub release. |
+
+To cut a release: set `TAILSTICK_VERSION`, commit, then tag that commit `v<version>` on `main` and
+push the tag. The release workflow refuses a tag that does not match the file or is not on `main`,
+and refuses to publish an APK signed with the debug key.
+
+The release workflow needs four repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+|---|---|
+| `TAILSTICK_KEYSTORE_BASE64` | The keystore file, base64-encoded: `base64 -w0 signing/tailstick.jks` |
+| `TAILSTICK_KEYSTORE_PASSWORD` | `sideload.storePassword` from your `local.properties` |
+| `TAILSTICK_KEY_ALIAS` | `tailstick` |
+| `TAILSTICK_KEY_PASSWORD` | `sideload.keyPassword` from your `local.properties` |
+
 ## Install on a Fire TV
 
 1. On the Fire TV: Settings → My Fire TV → Developer options → turn on ADB debugging.
@@ -154,18 +208,46 @@ Neither `android/local.properties` nor `signing/` is committed.
 
 ## Keeping up with upstream
 
-The fork's changes are a handful of new files plus small edits, so upstream merges should stay
-easy:
+This tree is based on upstream's `release-branch/1.106` (Tailscale 1.106.8). To move to a newer
+release, merge its release branch:
 
 ```
 git remote add upstream https://github.com/tailscale/tailscale-android.git
-git fetch upstream && git merge upstream/main
+git fetch upstream
+git merge upstream/release-branch/1.108
 ```
 
-New files: `AlwaysOn.kt`, `AlwaysOnWatchdogWorker.kt`, `BootReceiver.kt`, `ui/view/AlwaysOnView.kt`
-and their tests.
-Edited: `IPNService.kt`, `App.kt`, `MainActivity.kt`, `AppRoutes.kt`, `SettingsView.kt`,
-`SettingsViewModel.kt`, `CustomLogin.kt`, the manifest, `strings.xml`, `shortcuts.xml`, the
-launcher icon and TV banner, `build.gradle.kts` and the `Makefile`.
+Then:
 
-This tree is based on upstream's `release-branch/1.106` (Tailscale 1.106.8).
+```
+make firetv-check             # is the list of left-out features still valid?
+make firetv-features-update   # if it reports a change you accept
+make firetv-pgo               # re-record the optimisation profile against the new source
+make firetv
+```
+
+The fork is laid out so that merges rarely conflict.
+
+Kept apart from upstream's files:
+
+- `android/tailstick.gradle`: application id, version suffix, signing, CPU types, shrinker rule.
+- `android/src/tailstick/`: manifest additions, name, icons, TV banner, strings.
+- New Kotlin files: `AlwaysOn.kt`, `AlwaysOnWatchdogWorker.kt`, `BootReceiver.kt`,
+  `MemoryPressure.kt`, `ui/view/AlwaysOnView.kt`, and their tests.
+- New engine files: `libtailscale/tailstick.go`, `libtailscale/tailstickmem/`,
+  `libtailscale/tailstick.pgo`, `integration/tailstickpgo/`.
+- `scripts/check-tailstick-features.sh`, `scripts/tailstick-trimmed-packages.txt`,
+  `TAILSTICK_VERSION`, the three workflows.
+
+Small edits inside upstream's files, which are where a conflict can still happen:
+
+- `android/build.gradle.kts`: one line that applies `tailstick.gradle`.
+- `Makefile`: one block marked "TailStick", and the `GOMOBILE_TARGET` variable.
+- `IPNService.kt`, `App.kt`, `MainActivity.kt`, `AppRoutes.kt`, `SettingsView.kt`,
+  `SettingsViewModel.kt`, `CustomLogin.kt`: the hooks for the always-on settings.
+- `integration/androidvmtest`: the application id the emulator tests look for.
+- `.github/dependabot.yml`, and upstream's five workflows, which are deleted. If upstream changes
+  one of those, git reports a conflict; resolve it by keeping it deleted (`git rm`).
+
+Upstream's own build targets (`make tailscale-debug`, `make release`) are not maintained here; use
+`make firetv`.

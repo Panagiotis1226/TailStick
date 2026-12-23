@@ -48,7 +48,9 @@ var (
 )
 
 const (
-	androidPackage    = "com.tailscale.ipn"
+	// TailStick installs under its own application id; its classes keep upstream's namespace.
+	androidPackage    = "io.github.panagiotis1226.tailstick"
+	androidNamespace  = "com.tailscale.ipn"
 	probePackage      = "com.tailscale.ipn.integrationprobe"
 	probeReceiver     = probePackage + "/.NetprobeReceiver"
 	loginAction       = "com.tailscale.ipn.integration.LOGIN"
@@ -153,7 +155,7 @@ func (e *androidEnv) loginWithDebugBroadcast(t *testing.T) {
 	e.adb.run(t,
 		"shell", "am", "broadcast",
 		"-a", loginAction,
-		"-n", androidPackage+"/.IPNReceiver",
+		"-n", androidPackage+"/"+androidNamespace+".IPNReceiver",
 		"--include-stopped-packages",
 		"--es", "control_url", e.controlURL,
 		"--es", "auth_key", authKey,
