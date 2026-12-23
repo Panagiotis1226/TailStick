@@ -1,7 +1,7 @@
 name: Install the Android SDK
 description: >
   Installs exactly the SDK and NDK the Makefile asks for into a clean directory, as a local build
-  does, and points the rest of the job at it.
+  does, and points the rest of the job at it. Also fetches Gradle and its plugins.
 
 runs:
   using: composite
@@ -22,3 +22,16 @@ runs:
           echo "ANDROID_NDK=$ndk"
           echo "NDK_ROOT=$ndk"
         } >> "$GITHUB_ENV"
+
+    # Gradle and its plugins come from servers that occasionally fail. Fetching them here, with
+    # retries, keeps such a failure from costing a whole engine build later in the job.
+    - name: Fetch Gradle and the build plugins
+      shell: bash
+      run: |
+        cd android
+        for attempt in 1 2 3; do
+          ./gradlew --quiet help && exit 0
+          echo "Attempt $attempt failed."
+          sleep 30
+        done
+        exit 1

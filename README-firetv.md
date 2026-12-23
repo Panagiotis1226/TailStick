@@ -71,13 +71,13 @@ When the app itself is not running there is nobody to do the checking, so three 
 back:
 
 - If the service is destroyed, or the app is swiped away, an alarm restarts it 3 seconds later.
-- Every check pushes a second alarm 90 seconds into the future. If the process dies without
+- Every check pushes a second alarm 60 seconds into the future. If the process dies without
   warning, that alarm goes off and restarts it.
 - Android's periodic job scheduler runs a last check every 15 minutes, the shortest period it
   allows.
 
-Android also restarts a killed VPN service by itself, usually within seconds; the alarms are for
-when it does not.
+Android may restart a killed VPN service by itself, but do not count on it: in the emulator test,
+on Android 13, it did not, and the alarm was what brought the app back.
 
 ## Efficiency compared with the official APK
 
@@ -132,8 +132,9 @@ should reduce all three, but nothing here proves by how much.
   are not the bottleneck: Tailscale's WireGuard already uses hand-optimised NEON assembly for them
   on 32-bit ARM, which is what most Fire TV sticks run, and this build includes it. What limits a
   stick used as an exit node is the rest of the path through the app, and its Wi-Fi.
-- The alarms that restart a dead app are not exact. Android may deliver them some seconds late, and
-  much later on a device that is idle on battery, which a TV stick never is.
+- The alarms that restart a dead app are not exact. Up to Android 11, which covers Fire OS, the
+  app asks for a 10-second window. From Android 12 the system decides, and in the emulator test on
+  Android 13 the alarm came more than a minute late. Neither has been timed on a Fire TV.
 - A force-stop from the system settings stops everything until the app is opened again. Android
   does not let any app override that.
 - "Start on boot" needs the app to have been opened once after install, and the VPN permission to

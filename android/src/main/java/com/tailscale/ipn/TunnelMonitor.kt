@@ -39,8 +39,9 @@ object TunnelMonitor {
   private const val TAG = "TunnelMonitor"
 
   const val CHECK_SECONDS = 30L
-  // How long the process may be silent before the alarm restarts it. Three missed checks.
-  private const val DEAD_MAN_MILLIS = 3 * CHECK_SECONDS * 1000L
+  // How long the process may be silent before the alarm restarts it: two missed checks. An alarm
+  // that goes off while the process is alive after all finds the tunnel up and does nothing.
+  private const val DEAD_MAN_MILLIS = 2 * CHECK_SECONDS * 1000L
   private const val QUICK_RESTART_MILLIS = 3_000L
   private const val ALARM_WINDOW_MILLIS = 10_000L
   private const val PROBE_TIMEOUT_MILLIS = 10_000L

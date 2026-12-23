@@ -17,7 +17,10 @@ const (
 	monitorLogTag = "TunnelMonitor"
 	// The monitor checks every 30 seconds; allow for a slow emulator.
 	monitorVerdictWait = 3 * time.Minute
-	recoveryWait       = 3 * time.Minute
+	// The emulator runs Android 13, which delivers the restart alarm up to a few minutes late and
+	// does not restart the killed service by itself. Fire OS is based on older versions that keep
+	// alarms to their window, so this limit says nothing about how long a Fire TV takes.
+	recoveryWait = 8 * time.Minute
 )
 
 // monitorLog returns what the tunnel monitor has logged so far.

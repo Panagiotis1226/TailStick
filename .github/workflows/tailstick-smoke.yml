@@ -84,8 +84,15 @@ jobs:
       - name: Build the release APK for the emulator
         run: make firetv TAILSTICK_ABIS=x86_64 TAILSTICK_GOMOBILE_TARGET=android/amd64
 
+      # The image downloads the Android emulator, and that download sometimes arrives broken.
       - name: Build Docker test image
-        run: make docker-build-android-integration-image
+        run: |
+          for attempt in 1 2 3; do
+            make docker-build-android-integration-image && exit 0
+            echo "Attempt $attempt failed."
+            sleep 30
+          done
+          exit 1
 
       - name: Run smoke test
         env:
