@@ -19,7 +19,10 @@ import com.tailscale.ipn.util.TSLog
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import libtailscale.Libtailscale
 
@@ -31,6 +34,7 @@ open class IPNService : VpnService(), libtailscale.IPNService {
   private var closed = false
   private var wakeLock: PowerManager.WakeLock? = null
   private var wifiLock: WifiManager.WifiLock? = null
+  private var keepAwakeJob: Job? = null
 
   override fun id(): String {
     return randomID
@@ -45,6 +49,14 @@ open class IPNService : VpnService(), libtailscale.IPNService {
     // grab app to make sure it initializes
     app = App.get()
     current = this
+    // Routes can be advertised or withdrawn while the tunnel is up, so follow the prefs.
+    keepAwakeJob =
+        scope.launch {
+          Notifier.prefs
+              .map { it?.AdvertiseRoutes.isNullOrEmpty() }
+              .distinctUntilChanged()
+              .collect { syncKeepAwake() }
+        }
 
     NetworkChangeCallback.setUnderlyingNetworkListener { network ->
       updateUnderlyingNetwork(network)
@@ -127,6 +139,8 @@ open class IPNService : VpnService(), libtailscale.IPNService {
   override fun onDestroy() {
     NetworkChangeCallback.setUnderlyingNetworkListener(null)
     close()
+    keepAwakeJob?.cancel()
+    keepAwakeJob = null
     // close() is a no-op the second time, so make sure the locks never outlive the service.
     releaseKeepAwake()
     if (current === this) {
@@ -153,12 +167,19 @@ open class IPNService : VpnService(), libtailscale.IPNService {
   }
 
   /**
-   * Holds or releases the CPU and Wi-Fi locks to match the "keep awake" setting. Without them a
-   * sleeping device can suspend between packets, which makes it a slow and unreliable exit node or
-   * subnet router for the rest of the tailnet.
+   * Holds or releases the CPU and Wi-Fi locks to match the "keep awake" setting and whether this
+   * device is currently routing for others. Without them a sleeping device can suspend between
+   * packets, which makes it a slow and unreliable exit node or subnet router for the rest of the
+   * tailnet.
    */
   fun syncKeepAwake() {
-    if (tunnelRequested && AlwaysOn.keepAwake(this)) {
+    if (
+        AlwaysOn.shouldHoldKeepAwake(
+            keepAwake = AlwaysOn.keepAwake(this),
+            tunnelRequested = tunnelRequested,
+            advertisedRoutes = Notifier.prefs.value?.AdvertiseRoutes,
+        )
+    ) {
       acquireKeepAwake()
     } else {
       releaseKeepAwake()

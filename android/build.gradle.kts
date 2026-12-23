@@ -22,7 +22,7 @@ android {
   defaultConfig {
     // A distinct id from upstream's com.tailscale.ipn, so this fork installs alongside the official
     // app and is never mistaken for it. The code namespace is unchanged.
-    applicationId = "dev.tailnettv.client"
+    applicationId = "io.github.panagiotis1226.tailstick"
     minSdk = 26
     targetSdk = providers.gradleProperty("androidApiLevel").get().toInt()
 
@@ -41,7 +41,7 @@ android {
         "String",
         "DEFAULT_CONTROL_URL",
         "\"" +
-            getLocalProperty("tailnettv.defaultControlUrl", "")
+            getLocalProperty("tailstick.defaultControlUrl", "")
                 .replace("\\", "")
                 .replace("\"", "") +
             "\"",
@@ -72,6 +72,19 @@ android {
   buildFeatures {
     buildConfig = true
     compose = true
+  }
+
+  // Per-ABI APKs for sideloading: a device only needs the native library for its own CPU, and that
+  // library is most of the APK. Opt-in with -PabiSplits (used by `make firetv`).
+  if (project.hasProperty("abiSplits")) {
+    splits {
+      abi {
+        isEnable = true
+        reset()
+        include("armeabi-v7a", "arm64-v8a")
+        isUniversalApk = true
+      }
+    }
   }
 
   flavorDimensions += "version"

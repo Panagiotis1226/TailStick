@@ -782,7 +782,10 @@ open class UninitializedApp : Application() {
       return true
     }
 
-    return getUnencryptedPrefs().getBoolean(IS_CLIENT_LOGGING_ENABLED_KEY, true)
+    // Off unless the user turns it on. Upstream defaults to uploading diagnostic logs to
+    // Tailscale's log server; with a self-hosted control server nobody can use them, and the
+    // periodic uploads cost CPU, network and wake-ups on a small device.
+    return getUnencryptedPrefs().getBoolean(IS_CLIENT_LOGGING_ENABLED_KEY, false)
   }
 
   fun updateIsClientLoggingEnabled(value: Boolean) {

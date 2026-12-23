@@ -56,9 +56,9 @@ object AlwaysOn {
   }
 
   /**
-   * Whether to hold a CPU and Wi-Fi lock while the tunnel is up. Defaults to on for TV devices,
-   * which are mains powered and are the ones likely to act as an exit node or subnet router, and
-   * off elsewhere because it costs battery.
+   * Whether to hold a CPU and Wi-Fi lock while this device routes traffic for others. Defaults to
+   * on for TV devices, which are mains powered and are the ones likely to act as an exit node or
+   * subnet router, and off elsewhere because it costs battery.
    */
   fun keepAwake(context: Context): Boolean =
       prefs(context).getBoolean(KEY_KEEP_AWAKE, AndroidTVUtil.isAndroidTV())
@@ -67,6 +67,18 @@ object AlwaysOn {
     prefs(context).edit { putBoolean(KEY_KEEP_AWAKE, value) }
     IPNService.current?.syncKeepAwake()
   }
+
+  /**
+   * Whether the keep-awake locks should be held right now. They only earn their cost while other
+   * devices depend on this one to forward packets, which is when it advertises routes (an exit
+   * node advertises the default routes). A device that is only a client can sleep normally: the
+   * system wakes it for its own traffic.
+   */
+  fun shouldHoldKeepAwake(
+      keepAwake: Boolean,
+      tunnelRequested: Boolean,
+      advertisedRoutes: List<String>?,
+  ): Boolean = keepAwake && tunnelRequested && !advertisedRoutes.isNullOrEmpty()
 
   /**
    * True after the user disconnected on purpose. The watchdog leaves the tunnel alone until the

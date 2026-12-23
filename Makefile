@@ -158,18 +158,32 @@ debug-unstripped: build-unstripped-aar
 .PHONY: apk
 apk: $(DEBUG_APK)
 
-# Sideloadable, release-optimised APK for Fire TV / Android TV. Builds the Go engine for ARM only,
-# which is every Fire TV device, and roughly halves the APK compared with the all-ABI build. Signs
+# Sideloadable, release-optimised APKs for Fire TV / Android TV. Builds the Go engine for ARM only,
+# which is every Fire TV device, and writes one APK per CPU type plus one that carries both. Signs
 # with the keystore named in android/local.properties (see README-firetv.md).
 #
 # If android/libs/libtailscale.aar already exists from an all-ABI build, remove it first so that it
 # is rebuilt for ARM only.
-FIRETV_APK := tailnet-tv.apk
+FIRETV_APK := tailstick.apk
+
+# Engine features left out of the Fire TV build. Each is either a server-side role an Android app
+# cannot take on (BIRD, tap, TPM, relay server, app connectors, serve, ACME) or tooling that has no
+# Android front end (self-update, doctor, packet capture, web client, debug helpers). Leaving them
+# out makes the native library smaller, so it loads faster and maps less memory. The engine's own
+# feature system guarantees the rest keeps working without them; do not add anything the app calls
+# (Taildrop, Taildrive, tailnet lock, exit nodes, subnet routes, port mapping).
+FIRETV_OMIT := ace acme appconnectors bird cachenetmap capture clientupdate conn25 debugeventbus \
+	debugportmapper doctor linkspeed listenrawdisco outboundproxy portlist relayserver sdnotify \
+	serve syslog tap tpm tundevstats wakeonlan webclient
+FIRETV_BUILD_TAGS := $(addprefix ts_omit_,$(FIRETV_OMIT))
+
 .PHONY: firetv
 firetv:
-	$(MAKE) libtailscale GOMOBILE_TARGET=android/arm,android/arm64
-	(cd android && ./gradlew test assembleRelease)
-	install -C android/build/outputs/apk/release/android-release.apk $(FIRETV_APK)
+	$(MAKE) libtailscale GOMOBILE_TARGET=android/arm,android/arm64 GOMOBILE_BUILD_TAGS="$(FIRETV_BUILD_TAGS)"
+	(cd android && ./gradlew test assembleRelease -PabiSplits)
+	install -C android/build/outputs/apk/release/android-universal-release.apk $(FIRETV_APK)
+	install -C android/build/outputs/apk/release/android-armeabi-v7a-release.apk tailstick-armeabi-v7a.apk
+	install -C android/build/outputs/apk/release/android-arm64-v8a-release.apk tailstick-arm64-v8a.apk
 
 .PHONY: tailscale-debug
 tailscale-debug: $(DEBUG_APK)
