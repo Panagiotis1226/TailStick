@@ -139,6 +139,11 @@ class App : UninitializedApp(), libtailscale.AppContext, ViewModelStoreOwner {
         getString(R.string.key_expiry_channel_description),
         NotificationManagerCompat.IMPORTANCE_DEFAULT,
     )
+    try {
+      AlwaysOn.syncWatchdog(this)
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to schedule always-on watchdog: $e")
+    }
   }
 
   override fun onTerminate() {
@@ -632,6 +637,8 @@ open class UninitializedApp : Application() {
   }
 
   fun startVPN() {
+    // Any connect clears an earlier manual disconnect, so the always-on watchdog may act again.
+    AlwaysOn.setUserDisconnected(this, false)
     val intent = Intent(this, IPNService::class.java).apply { action = IPNService.ACTION_START_VPN }
     // FLAG_UPDATE_CURRENT ensures that if the intent is already pending, the existing intent will
     // be updated rather than creating multiple redundant instances.
@@ -658,6 +665,9 @@ open class UninitializedApp : Application() {
   }
 
   fun stopVPN() {
+    // Every caller of stopVPN acts on the user's behalf (toggle, tile, notification action,
+    // automation intent), so remember it and keep the always-on watchdog from reconnecting.
+    AlwaysOn.setUserDisconnected(this, true)
     val intent = Intent(this, IPNService::class.java).apply { action = IPNService.ACTION_STOP_VPN }
     try {
       startService(intent)

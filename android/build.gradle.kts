@@ -20,6 +20,9 @@ android {
   compileSdk = providers.gradleProperty("androidCompileSdk").get().toInt()
 
   defaultConfig {
+    // A distinct id from upstream's com.tailscale.ipn, so this fork installs alongside the official
+    // app and is never mistaken for it. The code namespace is unchanged.
+    applicationId = "dev.tailnettv.client"
     minSdk = 26
     targetSdk = providers.gradleProperty("androidApiLevel").get().toInt()
 
@@ -32,6 +35,31 @@ android {
         "USE_GOOGLE_DNS_FALLBACK",
         getLocalProperty("tailscale.useGoogleDnsFallback", "true"),
     )
+    // Optional control server (e.g. a Headscale URL) prefilled on the "Use an alternate server"
+    // screen, so it does not have to be typed with a TV remote. Set in android/local.properties.
+    buildConfigField(
+        "String",
+        "DEFAULT_CONTROL_URL",
+        "\"" +
+            getLocalProperty("tailnettv.defaultControlUrl", "")
+                .replace("\\", "")
+                .replace("\"", "") +
+            "\"",
+    )
+  }
+
+  // Signing for sideloaded release builds. Configured only when android/local.properties names a
+  // keystore; see README-firetv.md.
+  val sideloadStoreFile = getLocalProperty("sideload.storeFile", "")
+  if (sideloadStoreFile.isNotEmpty()) {
+    signingConfigs {
+      create("sideload") {
+        storeFile = file(sideloadStoreFile)
+        storePassword = getLocalProperty("sideload.storePassword", "")
+        keyAlias = getLocalProperty("sideload.keyAlias", "")
+        keyPassword = getLocalProperty("sideload.keyPassword", "")
+      }
+    }
   }
 
   compileOptions {
@@ -54,6 +82,7 @@ android {
 
     release {
       manifestPlaceholders["leanbackRequired"] = isTV()
+      signingConfigs.findByName("sideload")?.let { signingConfig = it }
       isMinifyEnabled = true
       isShrinkResources = true
 

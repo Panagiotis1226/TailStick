@@ -229,6 +229,13 @@ private fun SettingsScreen(
       }
 
       Lists.ItemDivider()
+      ListItemText(
+          R.string.always_on,
+          subtitle = stringResource(R.string.always_on_subtitle),
+          onClick = nav.onNavigateToAlwaysOn,
+      )
+
+      Lists.ItemDivider()
       ListItemSwitch(
           R.string.client_remote_logging_enabled,
           subtitle =
@@ -308,6 +315,7 @@ private fun SettingsPreview() {
                 onNavigateToSplitTunneling = {},
                 onNavigateToTailnetLock = {},
                 onNavigateToSubnetRouting = {},
+                onNavigateToAlwaysOn = {},
                 onNavigateToMDMSettings = {},
                 onNavigateToManagedBy = {},
                 onNavigateToUserSwitcher = {},

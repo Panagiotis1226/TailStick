@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package com.tailscale.ipn
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Network
 import android.net.VpnService
+import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.PowerManager
 import android.system.OsConstants
 import com.tailscale.ipn.mdm.MDMSettings
 import com.tailscale.ipn.ui.model.Ipn
@@ -26,6 +29,8 @@ open class IPNService : VpnService(), libtailscale.IPNService {
   private lateinit var app: App
   val scope = CoroutineScope(Dispatchers.IO)
   private var closed = false
+  private var wakeLock: PowerManager.WakeLock? = null
+  private var wifiLock: WifiManager.WifiLock? = null
 
   override fun id(): String {
     return randomID
@@ -39,6 +44,7 @@ open class IPNService : VpnService(), libtailscale.IPNService {
     super.onCreate()
     // grab app to make sure it initializes
     app = App.get()
+    current = this
 
     NetworkChangeCallback.setUnderlyingNetworkListener { network ->
       updateUnderlyingNetwork(network)
@@ -68,6 +74,7 @@ open class IPNService : VpnService(), libtailscale.IPNService {
         }
         ACTION_START_VPN -> {
           showForegroundNotification()
+          markTunnelRequested()
           app.setWantRunning(true)
           Libtailscale.requestVPN(this)
           START_STICKY
@@ -83,6 +90,7 @@ open class IPNService : VpnService(), libtailscale.IPNService {
                 UninitializedApp.getExitNodeName(Notifier.prefs.value, Notifier.netmap.value)
             app.notifyStatus(true, hideDisconnectAction.value, exitNodeName)
           }
+          markTunnelRequested()
           app.setWantRunning(true)
           Libtailscale.requestVPN(this)
           START_STICKY
@@ -93,6 +101,7 @@ open class IPNService : VpnService(), libtailscale.IPNService {
           if (UninitializedApp.get().isAbleToStartVPN()) {
             showForegroundNotification()
             App.get()
+            markTunnelRequested()
             Libtailscale.requestVPN(this)
             START_STICKY
           } else {
@@ -104,6 +113,8 @@ open class IPNService : VpnService(), libtailscale.IPNService {
   override fun close() {
     if (closed) return
     closed = true
+    tunnelRequested = false
+    releaseKeepAwake()
     Notifier.setState(Ipn.State.Stopping)
     disconnectVPN()
     Libtailscale.serviceDisconnect(this)
@@ -116,6 +127,12 @@ open class IPNService : VpnService(), libtailscale.IPNService {
   override fun onDestroy() {
     NetworkChangeCallback.setUnderlyingNetworkListener(null)
     close()
+    // close() is a no-op the second time, so make sure the locks never outlive the service.
+    releaseKeepAwake()
+    if (current === this) {
+      current = null
+      tunnelRequested = false
+    }
     updateVpnStatus(false)
     super.onDestroy()
   }
@@ -128,6 +145,65 @@ open class IPNService : VpnService(), libtailscale.IPNService {
     close()
     updateVpnStatus(false)
     super.onRevoke()
+  }
+
+  private fun markTunnelRequested() {
+    tunnelRequested = true
+    syncKeepAwake()
+  }
+
+  /**
+   * Holds or releases the CPU and Wi-Fi locks to match the "keep awake" setting. Without them a
+   * sleeping device can suspend between packets, which makes it a slow and unreliable exit node or
+   * subnet router for the rest of the tailnet.
+   */
+  fun syncKeepAwake() {
+    if (tunnelRequested && AlwaysOn.keepAwake(this)) {
+      acquireKeepAwake()
+    } else {
+      releaseKeepAwake()
+    }
+  }
+
+  @Synchronized
+  @SuppressLint("WakelockTimeout") // Held for as long as the tunnel is up, by design.
+  private fun acquireKeepAwake() {
+    try {
+      if (wakeLock == null) {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        wakeLock =
+            pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:tunnel").apply {
+              setReferenceCounted(false)
+              acquire()
+            }
+      }
+      if (wifiLock == null) {
+        val wm = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+        // FULL_HIGH_PERF is deprecated on newer Android in favour of a mode that only works while
+        // the screen is on, which is the opposite of what an unattended router needs.
+        @Suppress("DEPRECATION")
+        wifiLock =
+            wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "$packageName:tunnel").apply {
+              setReferenceCounted(false)
+              acquire()
+            }
+      }
+    } catch (e: Exception) {
+      TSLog.w(TAG, "Failed to acquire keep-awake locks: $e")
+    }
+  }
+
+  @Synchronized
+  private fun releaseKeepAwake() {
+    try {
+      wakeLock?.let { if (it.isHeld) it.release() }
+      wifiLock?.let { if (it.isHeld) it.release() }
+    } catch (e: Exception) {
+      TSLog.w(TAG, "Failed to release keep-awake locks: $e")
+    } finally {
+      wakeLock = null
+      wifiLock = null
+    }
   }
 
   private fun setVpnPrepared(isPrepared: Boolean) {
@@ -256,6 +332,20 @@ open class IPNService : VpnService(), libtailscale.IPNService {
     const val ACTION_STOP_VPN = "com.tailscale.ipn.STOP_VPN"
     const val ACTION_RESTART_VPN = "com.tailscale.ipn.RESTART_VPN"
     const val ACTION_START_FOREGROUND_ONLY = "com.tailscale.ipn.START_FOREGROUND_ONLY"
+
+    /**
+     * True while a service instance in this process has been asked to bring the tunnel up. It
+     * resets to false when the process dies, which is exactly the case the always-on watchdog
+     * exists to catch.
+     */
+    @Volatile
+    var tunnelRequested: Boolean = false
+      private set
+
+    /** The live service instance, if any. */
+    @Volatile
+    var current: IPNService? = null
+      private set
   }
 }
 

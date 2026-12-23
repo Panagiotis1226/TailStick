@@ -91,6 +91,7 @@ import com.tailscale.ipn.ui.navigation.RunExitNodeRoute
 import com.tailscale.ipn.ui.navigation.SearchRoute
 import com.tailscale.ipn.ui.navigation.SettingsRoute
 import com.tailscale.ipn.ui.navigation.SplitTunnelingRoute
+import com.tailscale.ipn.ui.navigation.AlwaysOnRoute
 import com.tailscale.ipn.ui.navigation.SubnetRoutingRoute
 import com.tailscale.ipn.ui.navigation.TaildropDirRoute
 import com.tailscale.ipn.ui.navigation.TailnetLockRoute
@@ -125,6 +126,7 @@ import com.tailscale.ipn.ui.view.RunExitNodeView
 import com.tailscale.ipn.ui.view.SearchView
 import com.tailscale.ipn.ui.view.SettingsView
 import com.tailscale.ipn.ui.view.SplitTunnelAppPickerView
+import com.tailscale.ipn.ui.view.AlwaysOnView
 import com.tailscale.ipn.ui.view.SubnetRoutingView
 import com.tailscale.ipn.ui.view.TaildropDirView
 import com.tailscale.ipn.ui.view.TaildropDirectoryPickerPrompt
@@ -380,6 +382,7 @@ class MainActivity : ComponentActivity() {
                       onNavigateToSplitTunneling = { navController.navigate(SplitTunnelingRoute) },
                       onNavigateToTailnetLock = { navController.navigate(TailnetLockRoute) },
                       onNavigateToSubnetRouting = { navController.navigate(SubnetRoutingRoute) },
+                      onNavigateToAlwaysOn = { navController.navigate(AlwaysOnRoute) },
                       onNavigateToMDMSettings = { navController.navigate(MDMSettingsRoute) },
                       onNavigateToManagedBy = { navController.navigate(ManagedByRoute) },
                       onNavigateToUserSwitcher = { navController.navigate(UserSwitcherRoute) },
@@ -497,6 +500,7 @@ class MainActivity : ComponentActivity() {
                 )
               }
               composable<SplitTunnelingRoute> { SplitTunnelAppPickerView(backTo<SettingsRoute>()) }
+              composable<AlwaysOnRoute> { AlwaysOnView(backTo<SettingsRoute>()) }
               composable<SubnetRoutingRoute> {
                 val dataSource = remember { SubnetRoutingDataSourceImpl() }
                 SubnetRoutingView(

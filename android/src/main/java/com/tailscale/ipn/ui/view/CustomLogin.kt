@@ -32,6 +32,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.tailscale.ipn.BuildConfig
 import com.tailscale.ipn.R
 import com.tailscale.ipn.ui.components.Header
 import com.tailscale.ipn.ui.dataSource.AuthKeyLoginDataSource
@@ -82,6 +83,7 @@ fun LoginWithCustomControlURLView(
     LoginView(
         innerPadding = innerPadding,
         strings = strings,
+        initialValue = BuildConfig.DEFAULT_CONTROL_URL,
         onSubmitAction = {
           loginWithCustomControlURLViewModel.setControlURL(it, customLoginNav.onNavigateHome)
         },
@@ -136,9 +138,10 @@ fun LoginWithAuthKeyView(
 private fun LoginView(
     innerPadding: PaddingValues = PaddingValues(16.dp),
     strings: LoginViewStrings,
+    initialValue: String = "",
     onSubmitAction: (String) -> Unit,
 ) {
-  var textVal by remember { mutableStateOf("") }
+  var textVal by remember { mutableStateOf(initialValue) }
 
   Column(
       modifier =

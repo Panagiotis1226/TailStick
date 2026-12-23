@@ -65,3 +65,6 @@ tailscale.version
 
 # local tmp folder
 .tmp/
+
+# Sideload signing key (keep it private and backed up; never commit it)
+/signing/

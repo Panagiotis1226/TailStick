@@ -42,6 +42,10 @@ endif
 
 ANDROID_BUILD_TOOLS_VERSION := $(shell grep '^androidBuildToolsVersion=' android/gradle.properties | cut -d'=' -f2)
 
+# GOMOBILE_TARGET is the gomobile bind -target value. The default builds
+# libtailscale for all Android ABIs; `make firetv` narrows it to ARM.
+GOMOBILE_TARGET ?= android
+
 DEBUG_APK := tailscale-debug.apk
 RELEASE_AAB := tailscale-release.aab
 RELEASE_TV_AAB := tailscale-tv-release.aab
@@ -154,6 +158,19 @@ debug-unstripped: build-unstripped-aar
 .PHONY: apk
 apk: $(DEBUG_APK)
 
+# Sideloadable, release-optimised APK for Fire TV / Android TV. Builds the Go engine for ARM only,
+# which is every Fire TV device, and roughly halves the APK compared with the all-ABI build. Signs
+# with the keystore named in android/local.properties (see README-firetv.md).
+#
+# If android/libs/libtailscale.aar already exists from an all-ABI build, remove it first so that it
+# is rebuilt for ARM only.
+FIRETV_APK := tailnet-tv.apk
+.PHONY: firetv
+firetv:
+	$(MAKE) libtailscale GOMOBILE_TARGET=android/arm,android/arm64
+	(cd android && ./gradlew test assembleRelease)
+	install -C android/build/outputs/apk/release/android-release.apk $(FIRETV_APK)
+
 .PHONY: tailscale-debug
 tailscale-debug: $(DEBUG_APK)
 
@@ -229,7 +246,7 @@ build-unstripped-aar: tailscale.version $(GOBIN)/gomobile
 	rm -f $(ABS_UNSTRIPPED_AAR)
 	# The -linkmode=external -extldflags=-Wl,-z,max-page-size=16384 is specific to NDK 23
 	# to support 16kb page sizes.  Your mileage may vary with other NDK versions.
-	$(GOBIN)/gomobile bind -target android -androidapi 26 \
+	$(GOBIN)/gomobile bind -target $(GOMOBILE_TARGET) -androidapi 26 \
 		-tags "$$(./build-tags.sh) $(GOMOBILE_BUILD_TAGS)" \
 		-ldflags "-linkmode=external -extldflags=-Wl,-z,max-page-size=16384 $$(./version-ldflags.sh)" \
 		-o $(ABS_UNSTRIPPED_AAR) ./libtailscale || { echo "gomobile bind failed"; exit 1; }
